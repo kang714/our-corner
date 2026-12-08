@@ -1,5 +1,5 @@
 -- ============================================================
--- 「我们的小站」数据库初始化脚本
+-- 「我们的小站」数据库初始化脚本（可整段重复运行，不会产生重复数据）
 -- 在 Supabase 后台：左侧 SQL Editor → New query → 粘贴本文件全部内容 → 点 Run
 -- 说明：会创建全部数据表、权限规则、图片存储桶，以及四个账号
 -- （康康 / 焮熠 / 清雅 / 豪杰），密码见脚本底部注释，登录后可在网站内修改
@@ -132,6 +132,8 @@ alter publication supabase_realtime add table public.anniversaries;
 alter publication supabase_realtime add table public.moods;
 
 -- ---------- 5. 创建四个账号 ----------
+-- 确保 pgcrypto 扩展可用（crypt / gen_salt 函数）
+create extension if not exists pgcrypto;
 -- 登录名是名字，密码如下（登录后可在「我的」页面修改）：
 --   康康  Kk3fa262-3059
 --   焮熠  Kk623a35-9C98
@@ -158,7 +160,7 @@ begin
         raw_app_meta_data, raw_user_meta_data, is_super_admin
       ) values (
         '00000000-0000-0000-0000-000000000000', uid, 'authenticated', 'authenticated',
-        acc.column2, crypt(acc.column3, gen_random_salt('bf')),
+        acc.column2, extensions.crypt(acc.column3, extensions.gen_salt('bf')),
         now(), now(), now(),
         '{"provider":"email","providers":["email"]}', '{}', false
       );
