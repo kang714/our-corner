@@ -95,6 +95,18 @@ alter table public.todos enable row level security;
 alter table public.anniversaries enable row level security;
 alter table public.moods enable row level security;
 
+-- 先删旧策略再建，保证重复运行不出错
+drop policy if exists "auth_all" on public.profiles;
+drop policy if exists "auth_all" on public.chat;
+drop policy if exists "auth_all" on public.wall_posts;
+drop policy if exists "auth_all" on public.wall_likes;
+drop policy if exists "auth_all" on public.wall_comments;
+drop policy if exists "auth_all" on public.photos;
+drop policy if exists "auth_all" on public.photo_comments;
+drop policy if exists "auth_all" on public.todos;
+drop policy if exists "auth_all" on public.anniversaries;
+drop policy if exists "auth_all" on public.moods;
+
 create policy "auth_all" on public.profiles for all to authenticated using (true) with check (true);
 create policy "auth_all" on public.chat for all to authenticated using (true) with check (true);
 create policy "auth_all" on public.wall_posts for all to authenticated using (true) with check (true);
@@ -111,6 +123,11 @@ insert into storage.buckets (id, name, public)
 values ('media', 'media', false)
 on conflict (id) do nothing;
 
+drop policy if exists "auth_read" on storage.objects;
+drop policy if exists "auth_insert" on storage.objects;
+drop policy if exists "auth_update" on storage.objects;
+drop policy if exists "auth_delete" on storage.objects;
+
 create policy "auth_read" on storage.objects for select to authenticated
   using (bucket_id = 'media');
 create policy "auth_insert" on storage.objects for insert to authenticated
@@ -120,16 +137,20 @@ create policy "auth_update" on storage.objects for update to authenticated
 create policy "auth_delete" on storage.objects for delete to authenticated
   using (bucket_id = 'media');
 
--- ---------- 4. 实时订阅 ----------
-alter publication supabase_realtime add table public.chat;
-alter publication supabase_realtime add table public.wall_posts;
-alter publication supabase_realtime add table public.wall_likes;
-alter publication supabase_realtime add table public.wall_comments;
-alter publication supabase_realtime add table public.photos;
-alter publication supabase_realtime add table public.photo_comments;
-alter publication supabase_realtime add table public.todos;
-alter publication supabase_realtime add table public.anniversaries;
-alter publication supabase_realtime add table public.moods;
+-- ---------- 4. 实时订阅（已添加的表自动跳过） ----------
+do $$
+declare
+  t text;
+begin
+  foreach t in array array['chat','wall_posts','wall_likes','wall_comments','photos','photo_comments','todos','anniversaries','moods'] loop
+    if not exists (
+      select 1 from pg_publication_tables
+      where pubname = 'supabase_realtime' and schemaname = 'public' and tablename = t
+    ) then
+      execute format('alter publication supabase_realtime add table public.%I', t);
+    end if;
+  end loop;
+end $$;
 
 -- ---------- 5. 创建四个账号 ----------
 -- 确保 pgcrypto 扩展可用（crypt / gen_salt 函数）
