@@ -10,10 +10,10 @@ const sb = window.supabase.createClient(OC_CONFIG.url, OC_CONFIG.key);
 
 // 名字 → 登录邮箱（邮箱仅用于登录，界面上只显示名字）
 const EMAIL_MAP = {
-  '康康': 'kangkang@our-corner.local',
-  '焮熠': 'xinyi@our-corner.local',
-  '清雅': 'qingya@our-corner.local',
-  '豪杰': 'haojie@our-corner.local',
+  '康康': 'kangkang@ourcorner.cn',
+  '焮熠': 'xinyi@ourcorner.cn',
+  '清雅': 'qingya@ourcorner.cn',
+  '豪杰': 'haojie@ourcorner.cn',
 };
 
 const $ = (sel, el = document) => el.querySelector(sel);
@@ -40,7 +40,6 @@ function esc(s) {
 
 // ---------- 头像 ----------
 function avatarHtml(user, cls = '') {
-  // user: { user_id/userId, user_name/name, ... } 两种字段都兼容
   const uid = user.user_id ?? user.id;
   const name = user.user_name ?? user.name ?? '?';
   const url = state.avatarUrls[uid];
@@ -399,7 +398,6 @@ async function loadPhotos() {
   const box = $('#photo-list');
   if (!box) return;
   if (!photos || !photos.length) { box.innerHTML = '<div class="empty-tip">相册还是空的，上传第一张吧～</div>'; photoCache = []; return; }
-  // 批量签名
   const { data: signed } = await sb.storage.from('media').createSignedUrls(photos.map(p => p.file_path), 3600);
   photoCache = photos.map((p, i) => ({ ...p, signedUrl: signed?.[i]?.signedUrl || '' }));
   renderPhotoGrid();

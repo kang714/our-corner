@@ -155,6 +155,8 @@ end $$;
 -- ---------- 5. 创建四个账号 ----------
 -- 确保 pgcrypto 扩展可用（crypt / gen_salt 函数）
 create extension if not exists pgcrypto;
+-- 清理早期版本创建的 .local 邮箱账号（无法通过登录校验）
+delete from auth.users where email like '%@our-corner.local';
 -- 登录名是名字，密码如下（登录后可在「我的」页面修改）：
 --   康康  Kk3fa262-3059
 --   焮熠  Kk623a35-9C98
@@ -168,10 +170,10 @@ declare
 begin
   for acc in
     values
-      ('康康',  'kangkang@our-corner.local', 'Kk3fa262-3059'),
-      ('焮熠',  'xinyi@our-corner.local',    'Kk623a35-9C98'),
-      ('清雅',  'qingya@our-corner.local',   'Kk5d6dd5-7856'),
-      ('豪杰',  'haojie@our-corner.local',   'Kke0f4b2-A22C')
+      ('康康',  'kangkang@ourcorner.cn', 'Kk3fa262-3059'),
+      ('焮熠',  'xinyi@ourcorner.cn',    'Kk623a35-9C98'),
+      ('清雅',  'qingya@ourcorner.cn',   'Kk5d6dd5-7856'),
+      ('豪杰',  'haojie@ourcorner.cn',   'Kke0f4b2-A22C')
   loop
     if not exists (select 1 from auth.users where email = acc.column2) then
       uid := gen_random_uuid();
