@@ -1,0 +1,13 @@
+{
+  "name": "our-corner",
+  "version": "1.0.0",
+  "description": "我们的小站 —— 四个人的共享小站（聊天 / 留言墙 / 相册 / 待办 / 纪念日 / 心情打卡）",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js",
+    "dev": "node server.js"
+  },
+  "dependencies": {
+    "express": "^4.21.2"
+  }
+}
