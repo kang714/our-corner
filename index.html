@@ -1,0 +1,57 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <title>我们的小站</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <!-- 登录页 -->
+  <div id="login-view" class="login-view hidden">
+    <div class="login-card">
+      <div class="login-logo">🏠</div>
+      <h1>我们的小站</h1>
+      <p class="login-sub">四个人的秘密基地</p>
+      <input id="login-name" placeholder="名字" autocomplete="username" />
+      <input id="login-pass" type="password" placeholder="密码" autocomplete="current-password" />
+      <button id="login-btn" class="primary-btn">进入小站</button>
+      <p id="login-error" class="error-text"></p>
+    </div>
+  </div>
+
+  <!-- 主界面 -->
+  <div id="main-view" class="hidden">
+    <header class="topbar">
+      <span class="topbar-title">我们的小站</span>
+      <div class="topbar-me" onclick="switchTab('me')">
+        <img id="topbar-avatar" class="avatar sm" alt="" />
+        <span id="topbar-name"></span>
+      </div>
+    </header>
+
+    <main id="tab-container"></main>
+
+    <nav class="tabbar">
+      <button class="tab-btn active" data-tab="chat" onclick="switchTab('chat')">💬<span>聊天</span></button>
+      <button class="tab-btn" data-tab="wall" onclick="switchTab('wall')">📝<span>留言墙</span></button>
+      <button class="tab-btn" data-tab="photos" onclick="switchTab('photos')">🖼<span>相册</span></button>
+      <button class="tab-btn" data-tab="todos" onclick="switchTab('todos')">✅<span>待办</span></button>
+      <button class="tab-btn" data-tab="days" onclick="switchTab('days')">📅<span>纪念日</span></button>
+      <button class="tab-btn" data-tab="mood" onclick="switchTab('mood')">🌈<span>心情</span></button>
+      <button class="tab-btn" data-tab="me" onclick="switchTab('me')">👤<span>我的</span></button>
+    </nav>
+  </div>
+
+  <!-- 图片放大查看 -->
+  <div id="lightbox" class="lightbox hidden" onclick="this.classList.add('hidden')">
+    <img id="lightbox-img" alt="" />
+  </div>
+
+  <div id="toast" class="toast hidden"></div>
+
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script src="config.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
