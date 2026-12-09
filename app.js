@@ -17,6 +17,7 @@ const EMAIL_MAP = {
 };
 
 const $ = (sel, el = document) => el.querySelector(sel);
+const nameOf = (userId) => state?.users?.find(u => u.id === userId)?.name ?? '???';
 const state = {
   me: null,        // 当前登录用户（profiles 行：id, name, avatar_url）
   users: [],       // 所有人的 profiles
@@ -40,6 +41,7 @@ function esc(s) {
 
 // ---------- 头像 ----------
 function avatarHtml(user, cls = '') {
+  // user: { user_id/userId, user_name/name, ... } 两种字段都兼容
   const uid = user.user_id ?? user.id;
   const name = user.user_name ?? user.name ?? '?';
   const url = state.avatarUrls[uid];
@@ -73,40 +75,47 @@ function readFileAsDataURL(file) {
 // 选择图片并压缩（最长边 1600px，兼顾清晰度与体积）
 async function pickImage(file) {
   const dataUrl = await readFileAsDataURL(file);
-  return new Promise(resolve => {
+  return new Promise((resolve, reject) => {
     const img = new Image();
     img.onload = () => {
       const max = 1600;
-      if (Math.max(img.width, img.height) <= max) return resolve(dataUrl);
-      const scale = max / Math.max(img.width, img.height);
+      const scale = Math.max(img.width, img.height) > max ? max / Math.max(img.width, img.height) : 1;
       const canvas = document.createElement('canvas');
-      canvas.width = Math.round(img.width * scale);
-      canvas.height = Math.round(img.height * scale);
+      canvas.width = Math.max(1, Math.round(img.width * scale));
+      canvas.height = Math.max(1, Math.round(img.height * scale));
       canvas.getContext('2d').drawImage(img, 0, 0, canvas.width, canvas.height);
+      // 一律转成 JPEG，避免 HEIC/AVIF 等格式后端不认
       resolve(canvas.toDataURL('image/jpeg', 0.85));
     };
-    img.onerror = () => resolve(dataUrl);
+    img.onerror = () => reject(new Error('浏览器解不了这种图片格式（可能是苹果 HEIC），请先转成 JPG/PNG 再传'));
     img.src = dataUrl;
   });
 }
 
 // dataURL 上传到 storage，返回文件路径（file_path 存数据库，展示时用签名 URL）
 async function uploadImage(dataUrl, folder) {
-  const m = /^data:(image\/(?:jpeg|png|webp|gif));base64,(.+)$/.exec(dataUrl || '');
+  const m = /^data:(image\/(?:jpeg|jpg|png|webp|gif));base64,(.+)$/.exec(dataUrl || '');
   if (!m) throw new Error('图片格式不支持');
   const bin = atob(m[2]);
   const bytes = new Uint8Array(bin.length);
   for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
   if (bytes.length > 20 * 1024 * 1024) throw new Error('图片超过 20MB');
-  const ext = { 'image/jpeg': '.jpg', 'image/png': '.png', 'image/webp': '.webp', 'image/gif': '.gif' }[m[1]];
+  const ext = { 'image/jpeg': '.jpg', 'image/jpg': '.jpg', 'image/png': '.png', 'image/webp': '.webp', 'image/gif': '.gif' }[m[1]] || '.jpg';
+  const ctype = m[1] === 'image/jpg' ? 'image/jpeg' : m[1];
   const path = `${folder}/${state.me.id}/${Date.now()}_${Math.random().toString(36).slice(2, 8)}${ext}`;
-  const { error } = await sb.storage.from('media').upload(path, bytes, { contentType: m[1] });
+  const { error } = await sb.storage.from('media').upload(path, bytes, { contentType: ctype });
   if (error) throw new Error('图片上传失败：' + error.message);
   return path;
 }
 
 async function deleteImage(filePath) {
   if (filePath) await sb.storage.from('media').remove([filePath]);
+}
+
+async function signedUrl(filePath, expiry = 3600) {
+  const { data, error } = await sb.storage.from('media').createSignedUrl(filePath, expiry);
+  if (error) return '';
+  return data.signedUrl;
 }
 
 // ---------- 通用 ----------
@@ -169,6 +178,7 @@ function setupRealtime() {
       reloadPending = true;
       setTimeout(async () => {
         reloadPending = false;
+        // profiles 变了（换头像）要刷新头像
         const { data: users } = await sb.from('profiles').select('*').order('created_at');
         if (users) { state.users = users; await signAllAvatars(); }
         const fn = TAB_LOADERS[state.tab];
@@ -212,10 +222,10 @@ TABS.chat = function renderChat() {
 TAB_LOADERS.chat = loadChat;
 
 async function loadChat() {
-  const { data } = await sb.from('chat').select('*, profiles(name)').order('id').limit(200);
+  const { data } = await sb.from('chat').select('*').order('id').limit(200);
   if (!data) return;
   chatMessages = data.map(m => ({
-    ...m, user_name: m.profiles?.name ?? '???', user_id: m.user_id,
+    ...m, user_name: nameOf(m.user_id), user_id: m.user_id,
   }));
   renderChatMessages();
 }
@@ -295,9 +305,9 @@ async function loadWall() {
     (signed || []).forEach((r, i) => { if (r.path) state.wallSignedUrls[imgPosts[i].id] = r.signedUrl; });
   }
   const [{ data: posts }, { data: likes }, { data: comments }] = await Promise.all([
-    sb.from('wall_posts').select('*, profiles(name)').order('id', { ascending: false }).limit(100),
+    sb.from('wall_posts').select('*').order('id', { ascending: false }).limit(100),
     sb.from('wall_likes').select('*'),
-    sb.from('wall_comments').select('*, profiles(name)').order('id'),
+    sb.from('wall_comments').select('*').order('id'),
   ]);
   const list = $('#wall-list');
   if (!list) return;
@@ -315,8 +325,8 @@ async function loadWall() {
     const card = document.createElement('div');
     card.className = 'card';
     card.innerHTML = `
-      <div class="row">${avatarHtml({ user_id: p.user_id, user_name: p.profiles?.name })}
-        <div><div class="name">${esc(p.profiles?.name)}</div><div class="muted">${new Date(p.created_at).toLocaleString('zh-CN')}</div></div>
+      <div class="row">${avatarHtml({ user_id: p.user_id, user_name: nameOf(p.user_id) })}
+        <div><div class="name">${esc(nameOf(p.user_id))}</div><div class="muted">${new Date(p.created_at).toLocaleString('zh-CN')}</div></div>
       </div>
       <div style="margin-top:.5rem;white-space:pre-wrap;word-break:break-word;">${esc(p.content)}</div>
       ${imgUrl ? `<img class="post-img" src="${esc(imgUrl)}" onclick="showLightbox('${esc(imgUrl)}')" />` : ''}
@@ -326,7 +336,7 @@ async function loadWall() {
         ${p.user_id === state.me.id ? '<button class="danger-btn del-btn">删除</button>' : ''}
       </div>
       <div class="comments-box">
-        ${(commentsByPost[p.id] || []).map(c => `<div class="comment"><b>${esc(c.profiles?.name)}：</b>${esc(c.content)}</div>`).join('')}
+        ${(commentsByPost[p.id] || []).map(c => `<div class="comment"><b>${esc(nameOf(c.user_id))}：</b>${esc(c.content)}</div>`).join('')}
         <div class="row" style="margin-top:.4rem;">
           <input class="input comment-input" placeholder="评论…" style="padding:.45rem .7rem;font-size:.9rem;" />
           <button class="small-btn c-send" style="padding:.45rem .8rem;">发</button>
@@ -394,10 +404,11 @@ TAB_LOADERS.photos = loadPhotos;
 let photoCache = [];
 
 async function loadPhotos() {
-  const { data: photos } = await sb.from('photos').select('*, profiles(name)').order('id', { ascending: false }).limit(300);
+  const { data: photos } = await sb.from('photos').select('*').order('id', { ascending: false }).limit(300);
   const box = $('#photo-list');
   if (!box) return;
   if (!photos || !photos.length) { box.innerHTML = '<div class="empty-tip">相册还是空的，上传第一张吧～</div>'; photoCache = []; return; }
+  // 批量签名
   const { data: signed } = await sb.storage.from('media').createSignedUrls(photos.map(p => p.file_path), 3600);
   photoCache = photos.map((p, i) => ({ ...p, signedUrl: signed?.[i]?.signedUrl || '' }));
   renderPhotoGrid();
@@ -425,8 +436,8 @@ function openPhotoDetail(p) {
   overlay.innerHTML = `
     <div style="background:#fff;border-radius:.9rem;max-width:26rem;width:92%;max-height:88vh;overflow:auto;padding:1rem;" onclick="event.stopPropagation()">
       <img src="${esc(p.signedUrl)}" style="width:100%;border-radius:.6rem;" onclick="showLightbox('${esc(p.signedUrl)}')" />
-      <div class="row" style="margin-top:.6rem;">${avatarHtml({ user_id: p.user_id, user_name: p.profiles?.name })}
-        <div><div class="name">${esc(p.profiles?.name)}</div><div class="muted">${new Date(p.created_at).toLocaleString('zh-CN')}</div></div>
+      <div class="row" style="margin-top:.6rem;">${avatarHtml({ user_id: p.user_id, user_name: nameOf(p.user_id) })}
+        <div><div class="name">${esc(nameOf(p.user_id))}</div><div class="muted">${new Date(p.created_at).toLocaleString('zh-CN')}</div></div>
       </div>
       ${p.caption ? `<div style="margin-top:.5rem;">${esc(p.caption)}</div>` : ''}
       <div class="comments-box" style="margin-top:.6rem;">
@@ -443,9 +454,9 @@ function openPhotoDetail(p) {
   overlay.querySelector('.close-btn').onclick = () => overlay.remove();
 
   const loadComments = async () => {
-    const { data: comments } = await sb.from('photo_comments').select('*, profiles(name)').eq('photo_id', p.id).order('id');
+    const { data: comments } = await sb.from('photo_comments').select('*').eq('photo_id', p.id).order('id');
     overlay.querySelector('.p-comments').innerHTML = (comments || [])
-      .map(c => `<div class="comment"><b>${esc(c.profiles?.name)}：</b>${esc(c.content)}</div>`).join('');
+      .map(c => `<div class="comment"><b>${esc(nameOf(c.user_id))}：</b>${esc(c.content)}</div>`).join('');
   };
   loadComments();
 
@@ -493,7 +504,7 @@ TABS.todos = function renderTodos() {
 TAB_LOADERS.todos = loadTodos;
 
 async function loadTodos() {
-  const { data: todos } = await sb.from('todos').select('*, profiles(name)').order('done').order('id', { ascending: false });
+  const { data: todos } = await sb.from('todos').select('*').order('done').order('id', { ascending: false });
   const active = $('#todo-active'), done = $('#todo-done');
   if (!active) return;
   const act = (todos || []).filter(t => !t.done), dn = (todos || []).filter(t => t.done);
@@ -505,7 +516,7 @@ async function loadTodos() {
     row.innerHTML = `
       <input type="checkbox" class="todo-check" ${t.done ? 'checked' : ''} />
       <span class="todo-text ${t.done ? 'done' : ''}">${esc(t.text)}</span>
-      <span class="todo-owner muted">${esc(t.profiles?.name)}</span>
+      <span class="todo-owner muted">${esc(nameOf(t.user_id))}</span>
       <button class="danger-btn">✕</button>`;
     row.querySelector('.todo-check').onchange = async () => {
       await sb.from('todos').update({ done: !t.done, done_at: !t.done ? new Date().toISOString() : null }).eq('id', t.id);
@@ -545,7 +556,7 @@ TABS.days = function renderDays() {
 TAB_LOADERS.days = loadDays;
 
 async function loadDays() {
-  const { data: days } = await sb.from('anniversaries').select('*, profiles(name)').order('date');
+  const { data: days } = await sb.from('anniversaries').select('*').order('date');
   const list = $('#day-list');
   if (!list) return;
   if (!days || !days.length) { list.innerHTML = '<div class="empty-tip">添加一个重要日子，比如第一次见面的那天 ✨</div>'; return; }
@@ -562,7 +573,7 @@ async function loadDays() {
       <div class="day-badge"><b>${daysLeft}</b><span>天后</span></div>
       <div style="flex:1;">
         <div class="name">${esc(d.title)}</div>
-        <div class="muted">${d.date} · ${esc(d.profiles?.name)} 添加</div>
+        <div class="muted">${d.date} · ${esc(nameOf(d.user_id))} 添加</div>
       </div>
       <button class="danger-btn">✕</button>`;
     row.querySelector('.danger-btn').onclick = async () => {
@@ -601,7 +612,7 @@ TABS.mood = function renderMood() {
 TAB_LOADERS.mood = loadMoods;
 
 async function loadMoods() {
-  const { data: moods } = await sb.from('moods').select('*, profiles(name)').order('date', { ascending: false }).order('id', { ascending: false }).limit(120);
+  const { data: moods } = await sb.from('moods').select('*').order('date', { ascending: false }).order('id', { ascending: false }).limit(120);
   const list = $('#mood-list');
   if (!list) return;
   if (!moods || !moods.length) { list.innerHTML = '<div class="empty-tip">今天还没有人打卡～</div>'; return; }
@@ -618,7 +629,7 @@ async function loadMoods() {
     }
     const row = document.createElement('div');
     row.className = 'mood-row';
-    row.innerHTML = `<div class="row">${avatarHtml({ user_id: m.user_id, user_name: m.profiles?.name }, 'sm')}<b class="name" style="font-size:.9rem;">${esc(m.profiles?.name)}</b></div>
+    row.innerHTML = `<div class="row">${avatarHtml({ user_id: m.user_id, user_name: nameOf(m.user_id) }, 'sm')}<b class="name" style="font-size:.9rem;">${esc(nameOf(m.user_id))}</b></div>
       <div style="margin:.25rem 0 .25rem 2.5rem;">${esc(m.content)}</div>`;
     list.appendChild(row);
   }
