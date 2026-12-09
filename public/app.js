@@ -10,10 +10,10 @@ const sb = window.supabase.createClient(OC_CONFIG.url, OC_CONFIG.key);
 
 // 名字 → 登录邮箱（邮箱仅用于登录，界面上只显示名字）
 const EMAIL_MAP = {
-  '康康': 'kangkang@ourcorner.cn',
-  '焮熠': 'xinyi@ourcorner.cn',
-  '清雅': 'qingya@ourcorner.cn',
-  '豪杰': 'haojie@ourcorner.cn',
+  '康康': 'kangkang.ourcorner2026@gmail.com',
+  '焮熠': 'xinyi.ourcorner2026@gmail.com',
+  '清雅': 'qingya.ourcorner2026@gmail.com',
+  '豪杰': 'haojie.ourcorner2026@gmail.com',
 };
 
 const $ = (sel, el = document) => el.querySelector(sel);
